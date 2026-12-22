@@ -158,6 +158,13 @@ Short codes are rate-limited to 10 requests per 60 seconds. See `backend/README.
 
 Check the repository issues for tasks labeled `good first issue` or `help wanted`.
 
+## Found a bug?
+
+You're welcome to open an issue with an appropriate label.
+
+> Note: You cannot submit a PR for an issue that was opened by you.
+
+
 ## Questions?
 
 Open a GitHub issue or reach out to the maintainers.
