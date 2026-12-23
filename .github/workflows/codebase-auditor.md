@@ -1,21 +1,30 @@
 ---
 description: Find and report well-evidenced, actionable codebase improvements.
 intent: Help maintainers discover verified, non-duplicate opportunities for meaningful open-source contributions.
+
 on:
   schedule: weekly
   workflow_dispatch:
+
+engine: copilot
+model-routing: false
+
 permissions:
   contents: read
   issues: read
+
 checkout:
   fetch-depth: 1
+
 strict: true
 network:
   allowed: []
+
 tools:
   github:
     mode: gh-proxy
     toolsets: [repos, issues]
+    
 safe-outputs:
   create-issue:
     max: 3
