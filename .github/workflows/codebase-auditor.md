@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 
 engine: copilot
+model: sonnet
 model-routing: false
 
 permissions:
