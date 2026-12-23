@@ -6,8 +6,9 @@ on:
   schedule: weekly
   workflow_dispatch:
 
-engine: copilot
-model: sonnet
+engine:
+  id: copilot
+  model-catalog: false
 model-routing: false
 
 permissions:
