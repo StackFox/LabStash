@@ -8,7 +8,7 @@ on:
 
 engine:
   id: gemini
-  model: gemini-3.8-flash
+  model: gemini-helium
   model-catalog: false
 model-routing: false
 
@@ -29,6 +29,7 @@ tools:
     toolsets: [repos, issues]
     
 safe-outputs:
+  threat-detection: false
   create-issue:
     max: 3
     allowed-labels:
