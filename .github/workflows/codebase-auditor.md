@@ -9,6 +9,8 @@ on:
 engine:
   id: gemini
   model: gemini-helium
+  concurrency:
+    group: gh-aw-gemini
   model-catalog: false
 model-routing: false
 
