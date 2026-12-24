@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 
 engine:
-  id: copilot
+  id: gemini
+  model: gemini-helium
   model-catalog: false
 model-routing: false
 
@@ -28,6 +29,7 @@ tools:
     toolsets: [repos, issues]
     
 safe-outputs:
+  threat-detection: false
   create-issue:
     max: 3
     allowed-labels:
