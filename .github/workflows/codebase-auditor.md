@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 
 engine:
-  id: copilot
+  id: gemini
+  model: gemini-3.8-flash
   model-catalog: false
 model-routing: false
 
