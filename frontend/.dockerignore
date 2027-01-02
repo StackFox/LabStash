@@ -1,0 +1,7 @@
+# Keep host artifacts out of the image: `COPY . .` would otherwise
+# overwrite the freshly installed node_modules and reuse a stale .next
+# build from the host.
+node_modules
+.next
+Dockerfile
+.dockerignore
