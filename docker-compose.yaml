@@ -3,9 +3,130 @@ services:
     image: redis:8
     container_name: labstash-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    container_name: labstash-postgres
+    restart: unless-stopped
+    shm_size: 128mb
+    environment:
+      POSTGRES_PASSWORD: labstash
+      POSTGRES_DB: labstash-file-manifest
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d labstash-file-manifest"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: bitnamilegacy/minio:latest
+    container_name: labstash-minio
+    environment:
+      MINIO_ROOT_USER: r2admin
+      MINIO_ROOT_PASSWORD: r2password
+      MINIO_DEFAULT_BUCKETS: labstash-files
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/bitnami/minio/data
+    restart: unless-stopped
+
+  # Guarantees the bucket exists before the backend starts
+  # (api depends on this completing successfully).
+  minio-init:
+    image: amazon/aws-cli:latest
+    container_name: labstash-minio-init
+    depends_on:
+      - minio
+    environment:
+      AWS_ACCESS_KEY_ID: r2admin
+      AWS_SECRET_ACCESS_KEY: r2password
+      AWS_DEFAULT_REGION: us-east-1
+    # Bounded retries: without a cap a bad credential or unreachable MinIO
+    # would spin forever and `api` would hang on service_completed_successfully.
+    entrypoint: >
+      /bin/sh -c "
+      i=0;
+      until aws --endpoint-url http://minio:9000 s3api head-bucket --bucket labstash-files 2>/dev/null; do
+        i=$$((i+1));
+        if [ $$i -ge 30 ]; then
+          echo 'ERROR: bucket labstash-files not ready after 60s' >&2;
+          exit 1;
+        fi;
+        aws --endpoint-url http://minio:9000 s3 mb s3://labstash-files 2>/dev/null || true;
+        echo 'waiting for bucket...';
+        sleep 2;
+      done;
+      echo 'bucket ready';"
+
+  api:
+    image: labstash-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: labstash-backend
+    # Optional so a fresh clone works before `cp .env.example .env`.
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      R2_ENDPOINT_URL: http://minio:9000
+      REDIS_URL: redis://redis:6379
+      NEON_DB_URL: postgresql://postgres:labstash@db:5432/labstash-file-manifest
+      R2_ACCESS_KEY_ID: r2admin
+      R2_SECRET_ACCESS_KEY: r2password
+      R2_BUCKET_NAME: labstash-files
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      redis:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    image: labstash-frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+        NEXT_PUBLIC_HOST_URL: http://localhost:3000
+    container_name: labstash-frontend
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   redis-data:
+  pgdata:
+  minio-data:
