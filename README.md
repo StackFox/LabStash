@@ -53,6 +53,20 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full setup instructions, or jump stra
 - **[Backend README](backend/README.md)** — API endpoints, database schema, auto-deletion internals
 - **[Frontend README](frontend/README.md)** — Frontend routes, component architecture, design system
 
+### Run with Docker
+
+Prerequisite: Docker with Compose.
+
+1. Copy the backend env template and fill in your own credentials:
+   `cp backend/.env.example backend/.env`
+   You need a Neon PostgreSQL database (`NEON_DB_URL`) and a Cloudflare R2
+   bucket (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+   `R2_BUCKET_NAME`). Redis is provided by Compose.
+2. Start everything:
+   `docker compose up --build`
+3. Open the frontend at http://localhost:3000 and the API docs at
+   http://localhost:8000/docs
+
 ## API
 
 | Method | Endpoint | Description |
