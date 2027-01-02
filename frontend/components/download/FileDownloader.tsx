@@ -8,6 +8,29 @@ import DeleteConfirmDialog from '@/components/DeleteConfirmDialog';
 
 const SHORT_CODE_PATTERN = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{3}(?:-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{3}){2}$/;
 
+function formatShortCodeInput(raw: string, previousCode = ''): string {
+    const trimmed = raw.trim();
+    const urlMatch = trimmed.match(/\/d\/([^/?#]+)/i);
+    const source = urlMatch?.[1] ?? trimmed;
+    const cleaned = source.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 9);
+
+    if (!cleaned) return '';
+    if (cleaned.length <= 3) {
+        if (cleaned.length === 3 && raw.endsWith('-') && raw.length > previousCode.length) {
+            return `${cleaned}-`;
+        }
+        return cleaned;
+    }
+    if (cleaned.length <= 6) {
+        const grouped = `${cleaned.slice(0, 3)}-${cleaned.slice(3)}`;
+        if (cleaned.length === 6 && raw.endsWith('-') && raw.length > previousCode.length) {
+            return `${grouped}-`;
+        }
+        return grouped;
+    }
+    return `${cleaned.slice(0, 3)}-${cleaned.slice(3, 6)}-${cleaned.slice(6, 9)}`;
+}
+
 function formatBytes(bytes: number) {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -32,6 +55,7 @@ export default function FileDownloader() {
     const [retryAfter, setRetryAfter] = useState(0);
     const [validationError, setValidationError] = useState(false);
     const operationRef = useRef(0);
+    const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         if (retryAfter <= 0) return;
@@ -47,6 +71,7 @@ export default function FileDownloader() {
             setValidationError(true);
             setErrorMessage('');
             setRetryAfter(0);
+            inputRef.current?.focus();
             return;
         }
 
@@ -195,7 +220,7 @@ export default function FileDownloader() {
         setLoading(false);
         setDownloading(false);
         setDownloadingFileId(null);
-        setCode(value.toUpperCase());
+        setCode(formatShortCodeInput(value, code));
         setValidationError(false);
         setErrorMessage('');
         setDeleteError('');
@@ -205,6 +230,25 @@ export default function FileDownloader() {
         setDownloadsRemaining(null);
         setMaxDownloads(null);
         setDeleted(false);
+    };
+
+    const pasteCode = async () => {
+        if (deleting) return;
+        try {
+            const text = await navigator.clipboard?.readText();
+            if (text && text.trim()) {
+                handleCodeChange(text);
+            }
+        } catch {
+            // Fall back to focusing the input so the user can use native paste.
+        }
+        inputRef.current?.focus();
+    };
+
+    const clearCode = () => {
+        if (deleting) return;
+        handleCodeChange('');
+        inputRef.current?.focus();
     };
 
     if (deleted) return <>
@@ -220,15 +264,62 @@ export default function FileDownloader() {
         <DeleteConfirmDialog open={confirmDeleteOpen} busy={deleting} onCancel={() => setConfirmDeleteOpen(false)} onConfirm={confirmDelete} />
     </>;
 
+    const describedByIds = [
+        'short-code-hint',
+        validationError ? 'short-code-validation-error' : null,
+        errorMessage ? 'short-code-api-error' : null,
+        deleteError ? 'short-code-delete-error' : null,
+    ].filter(Boolean).join(' ');
+
     return <div className="center-card">
         <p className="eyebrow">Already have a key?</p>
         <h1>Retrieve your files.</h1>
         <p>Enter the short code you were sent to see every file in the upload.</p>
         <form onSubmit={submit}>
-            <input id="upload-short-code" className="form-input" value={code} maxLength={11} onChange={(e) => handleCodeChange(e.target.value)} placeholder="e.g. ABC-234-XYZ" aria-label="Upload short code" aria-describedby="short-code-validation-error" aria-invalid={validationError || Boolean(errorMessage) || Boolean(deleteError)} disabled={deleting} />
+            <div className="code-input-group">
+                <input
+                    ref={inputRef}
+                    id="upload-short-code"
+                    className="form-input"
+                    value={code}
+                    onChange={(e) => handleCodeChange(e.target.value)}
+                    placeholder="e.g. ABC-234-XYZ"
+                    aria-label="Upload short code"
+                    aria-describedby={describedByIds}
+                    aria-invalid={validationError || Boolean(errorMessage) || Boolean(deleteError)}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="search"
+                    disabled={deleting}
+                />
+                {code ? (
+                    <button
+                        className="code-input-action"
+                        type="button"
+                        onClick={clearCode}
+                        disabled={deleting}
+                        aria-label="Clear short code"
+                    >
+                        Clear
+                    </button>
+                ) : (
+                    <button
+                        className="code-input-action"
+                        type="button"
+                        onClick={pasteCode}
+                        disabled={deleting}
+                        aria-label="Paste short code from clipboard"
+                    >
+                        Paste
+                    </button>
+                )}
+            </div>
+            <p id="short-code-hint" className="form-hint">Type the 9-character code or paste a LabStash link.</p>
             {validationError && <p id="short-code-validation-error" className="form-error" role="alert">Enter a valid key in the format ABC-234-XYZ.</p>}
-            {errorMessage && <p className="form-error" role="alert">{errorMessage}{retryAfter > 0 && ` — try again in ${retryAfter}s`}</p>}
-            {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
+            {errorMessage && <p id="short-code-api-error" className="form-error" role="alert">{errorMessage}{retryAfter > 0 && ` — try again in ${retryAfter}s`}</p>}
+            {deleteError && <p id="short-code-delete-error" className="form-error" role="alert">{deleteError}</p>}
             <button className="primary-button full-button" type="submit" disabled={loading || deleting || !code.trim()}>{loading ? 'Finding files…' : 'Find files'}</button>
         </form>
         {files.length > 0 && <div className="retrieved-files" aria-live="polite">
@@ -255,7 +346,7 @@ export default function FileDownloader() {
                     {downloadingFileId === file.file_id ? 'Downloading…' : downloadsRemaining === 0 ? 'Limit reached' : 'Download'}
                 </button>
             </div>)}
-            {downloadsRemaining === 0 && <button className="secondary-button" type="button" onClick={deleteNow} disabled={deleting}>
+            {downloadsRemaining === 0 && <button className="secondary-button full-button delete-action-button" style={{ marginTop: 16 }} type="button" onClick={deleteNow} disabled={deleting}>
                 {deleting ? 'Deleting upload…' : 'Delete this upload now'}
             </button>}
         </div>}

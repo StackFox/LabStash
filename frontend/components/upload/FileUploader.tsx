@@ -45,6 +45,7 @@ export default function FileUploader() {
     const [dragging, setDragging] = useState(false);
     const [error, setError] = useState(false);
     const [copied, setCopied] = useState(false);
+    const [copiedCode, setCopiedCode] = useState(false);
     const [progress, setProgress] = useState<UploadProgress | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -72,9 +73,23 @@ export default function FileUploader() {
     };
     const copy = async () => {
         if (!shortCode) return;
-        await navigator.clipboard.writeText(`${window.location.origin}/d/${shortCode}`);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2200);
+        try {
+            await navigator.clipboard.writeText(`${window.location.origin}/d/${shortCode}`);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 2200);
+        } catch {
+            // Ignore clipboard errors when permission is unavailable.
+        }
+    };
+    const copyCode = async () => {
+        if (!shortCode) return;
+        try {
+            await navigator.clipboard.writeText(shortCode);
+            setCopiedCode(true);
+            window.setTimeout(() => setCopiedCode(false), 2200);
+        } catch {
+            // Ignore clipboard errors when permission is unavailable.
+        }
     };
     const deleteNow = async () => {
         if (!fileId || deleting) return;
@@ -118,6 +133,7 @@ export default function FileUploader() {
         setExpiresAt(null);
         setRemainingSeconds(0);
         setCopied(false);
+        setCopiedCode(false);
         setError(false);
         setProgress(null);
         setDeleting(false);
@@ -138,16 +154,25 @@ export default function FileUploader() {
             <div className="status-icon" aria-hidden="true">✓</div>
             <h2>Ready to share.</h2>
             <p>{files.length} {files.length === 1 ? 'file' : 'files'} uploaded and waiting for download.</p>
-            <div className="expiry-note" role="status" aria-live="polite">
-                <span>Available for</span>
-                <strong>{remainingSeconds > 0 ? formatCountdown(remainingSeconds) : 'Expired'}</strong>
-            </div>
-            <div className="expiry-note" role="status">
-                <span>Download limit</span>
-                <strong>{maxDownloads} {maxDownloads === 1 ? 'time' : 'times'}</strong>
+            <div className="expiry-notes">
+                <div className="expiry-note" role="status" aria-live="polite">
+                    <span>Available for</span>
+                    <strong>{remainingSeconds > 0 ? formatCountdown(remainingSeconds) : 'Expired'}</strong>
+                </div>
+                <div className="expiry-note" role="status">
+                    <span>Download limit</span>
+                    <strong>{maxDownloads} {maxDownloads === 1 ? 'time' : 'times'}</strong>
+                </div>
             </div>
             <QRGenerator uploadId={fileId} />
-            <p className="eyebrow" style={{ marginBottom: 0 }}>Short code</p><div className="short-code">{shortCode}</div>
+            <p className="eyebrow" style={{ marginBottom: 0 }}>Short code</p>
+            <div className="short-code-group">
+                <div className="short-code">{shortCode}</div>
+                <button className={`small-button ${copiedCode ? 'is-copied' : ''}`} type="button" onClick={copyCode} aria-live="polite">
+                    {copiedCode ? <>
+                        <span className="copy-check" aria-hidden="true">✓</span> Copied code</> : 'Copy code'}
+                </button>
+            </div>
             <div className="share-row">
                 <code>{`${typeof window !== 'undefined' ? window.location.origin : ''}/d/${shortCode}`}</code>
                 <button className={`small-button ${copied ? 'is-copied' : ''}`} type="button" onClick={copy} aria-live="polite">
