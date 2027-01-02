@@ -169,7 +169,18 @@ export default function FileUploader() {
     return <div
         className={`upload-zone ${dragging ? 'is-dragging' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); handleFiles(Array.from(e.dataTransfer.files)); }} onClick={() => !loading && inputRef.current?.click()}>
-        <input ref={inputRef} type="file" multiple hidden disabled={loading} onChange={(e) => handleFiles(Array.from(e.target.files ?? []))} />
+        <input
+            ref={inputRef}
+            type="file"
+            multiple
+            hidden
+            disabled={loading}
+            onChange={(e) => {
+                const selected = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = '';
+                handleFiles(selected);
+            }}
+        />
         {loading ? <div>
             <div className="upload-icon" aria-hidden="true">…</div>
             <p className="upload-title">Uploading {files.length} {files.length === 1 ? 'file' : 'files'}</p>
