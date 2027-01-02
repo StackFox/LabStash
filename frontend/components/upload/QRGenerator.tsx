@@ -5,7 +5,8 @@ interface QRProps {
 }
 
 const QRGenerator = ({ uploadId }: QRProps) => {
-    const downloadUrl = `${process.env.NEXT_PUBLIC_HOST_URL}/d/${uploadId}`
+    const hostUrl = process.env.NEXT_PUBLIC_HOST_URL || (typeof window !== 'undefined' ? window.location.origin : '');
+    const downloadUrl = `${hostUrl}/d/${uploadId}`;
 
     return (
         <div className="qr-wrapper">
@@ -14,6 +15,8 @@ const QRGenerator = ({ uploadId }: QRProps) => {
                 size={200}
                 level="M"
                 marginSize={2}
+                role="img"
+                aria-label="QR code for downloading uploaded files"
             />
             <p>Scan to download on your phone</p>
         </div>
