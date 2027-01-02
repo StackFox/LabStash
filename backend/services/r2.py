@@ -1,9 +1,13 @@
 import boto3
 from botocore.exceptions import ClientError
 
-from config import R2_ACCESS_KEY, R2_ACCOUNT_ID, R2_SECRET_KEY, R2_BUCKET_NAME
+from config import R2_ACCESS_KEY, R2_ACCOUNT_ID, R2_SECRET_KEY, R2_BUCKET_NAME, R2_ENDPOINT_URL
 
-R2_ENDPOINT_URL = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+# Explicit endpoint (local MinIO) wins; otherwise derive the Cloudflare R2
+# endpoint from the account ID.
+_ENDPOINT_URL = R2_ENDPOINT_URL or (
+    f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if R2_ACCOUNT_ID else None
+)
 
 _client = None
 
@@ -13,7 +17,7 @@ def get_r2_client():
     if _client is None:
         _client = boto3.client(
             service_name="s3",
-            endpoint_url=R2_ENDPOINT_URL,
+            endpoint_url=_ENDPOINT_URL,
             aws_access_key_id=R2_ACCESS_KEY,
             aws_secret_access_key=R2_SECRET_KEY,
             region_name="auto",
