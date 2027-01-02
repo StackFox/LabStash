@@ -1,3 +1,4 @@
+import logging
 import time
 import uuid
 
@@ -12,6 +13,7 @@ from shortcode import generate_code
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB cap
@@ -36,6 +38,14 @@ def _generate_unique_code(conn) -> str:
         if not exists:
             return code
     raise RuntimeError("Could not generate a unique code after 5 attempts")
+
+
+def _cleanup_uploaded_objects(paths: list[str]) -> None:
+    for path in paths:
+        try:
+            delete_object(path)
+        except Exception:
+            logger.exception("Failed to clean up R2 object %s", path)
 
 
 @router.post("/api/upload", response_model=UploadResponse)
@@ -69,6 +79,8 @@ async def upload_files(
     total_size = 0
     
     for file in files:
+        if not file.filename or not file.filename.strip():
+            raise HTTPException(status_code=422, detail="A filename is required for every file")
         contents = await file.read()
         if len(contents) > MAX_FILE_SIZE:
             raise HTTPException(
@@ -85,49 +97,49 @@ async def upload_files(
     now = int(time.time())
     expires_at = now + expiry_seconds
 
-    uploaded_paths: list[str] = []
-    with get_connection() as conn:
-        try:
-            short_code = _generate_unique_code(conn)
+    cleanup_paths: list[str] = []
+    file_rows = []
+    try:
+        for filename, contents in file_contents:
+            file_id = str(uuid.uuid4())
+            storage_path = f"{upload_id}/{file_id}"
+            # A timed-out write may already have reached R2.
+            cleanup_paths.append(storage_path)
+            upload_bytes(object_key=storage_path, data=contents)
+            file_rows.append((file_id, upload_id, storage_path, filename, len(contents)))
 
-            conn.execute(
-                """
-            INSERT INTO uploads 
-            (id, short_code, created_at, expires_at, 
-            max_downloads, download_count)
-            VALUES (%s, %s, %s, %s, %s, 0)
-                """,
-                (upload_id, short_code, now, expires_at, max_downloads),
-            )
-
-            for filename, contents in file_contents:
-                file_id = str(uuid.uuid4())
-                storage_path = f"{upload_id}/{file_id}"
-                try:
-                    upload_bytes(object_key=storage_path, data=contents)
-                except Exception:
-                    for path in uploaded_paths:
-                        delete_object(path)
-                    raise
-                uploaded_paths.append(storage_path)
+        with get_connection() as conn:
+            try:
+                short_code = _generate_unique_code(conn)
                 conn.execute(
                     """
-                INSERT INTO files (id, upload_id, storage_path, original_filename, size_bytes)
-                VALUES (%s, %s, %s, %s, %s)
+                    INSERT INTO uploads
+                    (id, short_code, created_at, expires_at, max_downloads, download_count)
+                    VALUES (%s, %s, %s, %s, %s, 0)
                     """,
-                    (file_id, upload_id, storage_path, filename, len(contents)),
+                    (upload_id, short_code, now, expires_at, max_downloads),
                 )
 
-            conn.commit()
-        except Exception:
-            # The database may have terminated the connection (for example
-            # during a Neon restart), in which case rollback itself raises
-            # and would hide the original database/storage error.
-            try:
-                conn.rollback()
+                for row in file_rows:
+                    conn.execute(
+                        """
+                        INSERT INTO files (id, upload_id, storage_path, original_filename, size_bytes)
+                        VALUES (%s, %s, %s, %s, %s)
+                        """,
+                        row,
+                    )
+
+                conn.commit()
+                cleanup_paths.clear()
             except Exception:
-                pass
-            raise
+                try:
+                    conn.rollback()
+                except Exception:
+                    logger.exception("Failed to roll back upload %s", upload_id)
+                raise
+    except Exception:
+        _cleanup_uploaded_objects(cleanup_paths)
+        raise
 
     schedule_deletion(upload_id, expires_at)
 
