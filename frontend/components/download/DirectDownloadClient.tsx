@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import DirectDownloadButton from '@/components/download/DirectDownloadButton';
-import { deleteUpload, listFiles, DownloadApiError } from '@/lib/api/download';
+import { deleteUpload, downloadSingleFile, listFiles, DownloadApiError } from '@/lib/api/download';
 import type { StoredFile } from '@/types/file';
 import DeleteConfirmDialog from '@/components/DeleteConfirmDialog';
 
@@ -28,6 +28,8 @@ export default function DirectDownloadClient({ identifier }: Props) {
   const [downloadsRemaining, setDownloadsRemaining] = useState<number | null>(null);
   const [maxDownloads, setMaxDownloads] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
+  const [fileDownloadError, setFileDownloadError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [deleted, setDeleted] = useState(false);
@@ -44,6 +46,8 @@ export default function DirectDownloadClient({ identifier }: Props) {
     setDownloadsRemaining(null);
     setMaxDownloads(null);
     setErrorMessage('');
+    setDownloadingFileId(null);
+    setFileDownloadError('');
     setDeleteError('');
     setDeleteSuccessMessage('');
     setDeleting(false);
@@ -85,6 +89,34 @@ export default function DirectDownloadClient({ identifier }: Props) {
 
     return () => { cancelled = true; operationRef.current += 1; };
   }, [identifier]);
+
+  const decrementRemaining = () => {
+    setDownloadsRemaining((remaining) => (remaining === null ? remaining : Math.max(0, remaining - 1)));
+  };
+
+  const downloadFile = async (file: StoredFile) => {
+    if (downloadingFileId !== null || deleting || downloadsRemaining === 0) return;
+    const operation = operationRef.current;
+    setDownloadingFileId(file.file_id);
+    setFileDownloadError('');
+    try {
+      await downloadSingleFile(uploadId ?? identifier, file.file_id, file.filename);
+      if (operation !== operationRef.current) return;
+      decrementRemaining();
+    } catch (error) {
+      if (operation !== operationRef.current) return;
+      if (error instanceof DownloadApiError) {
+        if (error.status === 410 && error.message.toLowerCase().includes('limit')) {
+          setDownloadsRemaining(0);
+        }
+        setFileDownloadError(error.message);
+      } else {
+        setFileDownloadError('The file could not be downloaded.');
+      }
+    } finally {
+      if (operation === operationRef.current) setDownloadingFileId(null);
+    }
+  };
 
   const deleteNow = async () => {
     if (downloadsRemaining !== 0 || deleting) return;
@@ -220,8 +252,9 @@ export default function DirectDownloadClient({ identifier }: Props) {
               {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
             </>
           ) : (
-            <DirectDownloadButton uploadId={uploadId ?? identifier} />
+            <DirectDownloadButton uploadId={uploadId ?? identifier} onDownloaded={decrementRemaining} />
           )}
+          {fileDownloadError && <p className="form-error" role="alert">{fileDownloadError}</p>}
           {files.length > 0 && (
             <div className="retrieved-files" aria-live="polite" style={{ textAlign: 'left' }}>
               <div className="retrieved-files-heading">
@@ -233,6 +266,15 @@ export default function DirectDownloadClient({ identifier }: Props) {
                     <strong className="file-name">{file.filename}</strong>
                     <span>{formatBytes(file.size_bytes)}</span>
                   </div>
+                  <button
+                    className="small-button"
+                    type="button"
+                    onClick={() => downloadFile(file)}
+                    disabled={downloadingFileId !== null || deleting || downloadsRemaining === 0}
+                    aria-label={`Download ${file.filename}`}
+                  >
+                    {downloadingFileId === file.file_id ? 'Downloading…' : downloadsRemaining === 0 ? 'Limit reached' : 'Download'}
+                  </button>
                 </div>
               ))}
             </div>

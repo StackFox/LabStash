@@ -104,8 +104,22 @@ export async function listFiles(identifier: string): Promise<ManifestResponse> {
     return request;
 }
 
-export async function downloadUpload(identifier: string, fallbackFilename = 'labstash-download.zip') {
-    const response = await fetch(`${API_URL}/api/download/${encodeURIComponent(identifier)}`);
+function parseDispositionFilename(disposition: string | null, fallbackFilename: string) {
+    if (!disposition) return fallbackFilename;
+    const utf8Match = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+    if (utf8Match?.[1]) {
+        try {
+            return decodeURIComponent(utf8Match[1].trim());
+        } catch {
+            // Fall through to standard filename parameter.
+        }
+    }
+    const asciiMatch = disposition.match(/filename\s*=\s*"([^"]+)"/i) ?? disposition.match(/filename\s*=\s*([^;]+)/i);
+    return asciiMatch?.[1]?.trim() || fallbackFilename;
+}
+
+async function triggerDownload(url: string, fallbackFilename: string) {
+    const response = await fetch(url);
     if (!response.ok) {
         const error = await getError(response, 'The files could not be downloaded.');
         throw new DownloadApiError(error.message, response.status, error.retryAfter);
@@ -115,14 +129,24 @@ export async function downloadUpload(identifier: string, fallbackFilename = 'lab
     manifestCacheGeneration += 1;
     manifestCache.clear();
 
-    const disposition = response.headers.get('Content-Disposition');
-    const match = disposition?.match(/filename="?([^"]+)"?/);
+    const filename = parseDispositionFilename(response.headers.get('Content-Disposition'), fallbackFilename);
     const objectUrl = URL.createObjectURL(await response.blob());
     const link = document.createElement('a');
     link.href = objectUrl;
-    link.download = match?.[1] ?? fallbackFilename;
+    link.download = filename;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export async function downloadUpload(identifier: string, fallbackFilename = 'labstash-download.zip') {
+    await triggerDownload(`${API_URL}/api/download/${encodeURIComponent(identifier)}`, fallbackFilename);
+}
+
+export async function downloadSingleFile(identifier: string, fileId: string, fallbackFilename = 'download') {
+    await triggerDownload(
+        `${API_URL}/api/download/${encodeURIComponent(identifier)}/${encodeURIComponent(fileId)}`,
+        fallbackFilename,
+    );
 }
 
 export async function deleteUpload(uploadId: string) {

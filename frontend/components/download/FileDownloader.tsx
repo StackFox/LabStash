@@ -1,6 +1,6 @@
 'use client';
 
-import { deleteUpload, downloadUpload, listFiles, DownloadApiError } from '@/lib/api/download';
+import { deleteUpload, downloadSingleFile, downloadUpload, listFiles, DownloadApiError } from '@/lib/api/download';
 import type { StoredFile } from '@/types/file';
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
@@ -21,6 +21,7 @@ export default function FileDownloader() {
     const [maxDownloads, setMaxDownloads] = useState<number | null>(null);
     const [loading, setLoading] = useState(false);
     const [downloading, setDownloading] = useState(false);
+    const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
     const [uploadId, setUploadId] = useState<string | null>(null);
     const [deleting, setDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState('');
@@ -117,6 +118,30 @@ export default function FileDownloader() {
         }
     };
 
+    const downloadFile = async (file: StoredFile) => {
+        if (downloading || downloadingFileId !== null || deleting || downloadsRemaining === 0) return;
+        const operation = operationRef.current;
+        const normalizedCode = code.trim().toUpperCase();
+        setDownloadingFileId(file.file_id);
+        setErrorMessage('');
+        setRetryAfter(0);
+        try {
+            await downloadSingleFile(uploadId ?? normalizedCode, file.file_id, file.filename);
+            if (operation !== operationRef.current) return;
+            setDownloadsRemaining((remaining) => remaining === null ? remaining : Math.max(0, remaining - 1));
+        } catch (error) {
+            if (operation !== operationRef.current) return;
+            if (error instanceof DownloadApiError) {
+                setErrorMessage(error.message);
+                setRetryAfter(error.retryAfter);
+            } else {
+                setErrorMessage('The file could not be downloaded.');
+            }
+        } finally {
+            if (operation === operationRef.current) setDownloadingFileId(null);
+        }
+    };
+
     const deleteNow = async () => {
         if (downloadsRemaining !== 0 || deleting) return;
         setConfirmDeleteOpen(true);
@@ -151,6 +176,7 @@ export default function FileDownloader() {
         if (deleting) return;
         ++operationRef.current;
         setCode('');
+        setDownloadingFileId(null);
         setFiles([]);
         setUploadId(null);
         setDownloadsRemaining(null);
@@ -168,6 +194,7 @@ export default function FileDownloader() {
         ++operationRef.current;
         setLoading(false);
         setDownloading(false);
+        setDownloadingFileId(null);
         setCode(value.toUpperCase());
         setValidationError(false);
         setErrorMessage('');
@@ -212,12 +239,21 @@ export default function FileDownloader() {
                         {downloadsRemaining} download{downloadsRemaining === 1 ? '' : 's'} remaining{maxDownloads !== null && ` of ${maxDownloads}`}
                     </span>}
                 </div>
-                <button className="small-button" type="button" onClick={downloadAll} disabled={downloading || deleting || downloadsRemaining === 0}>
+                <button className="small-button" type="button" onClick={downloadAll} disabled={downloading || downloadingFileId !== null || deleting || downloadsRemaining === 0}>
                     {downloading ? 'Preparing ZIP…' : downloadsRemaining === 0 ? 'Limit reached' : 'Download ZIP'}
                 </button>
             </div>
             {files.map((file) => <div className="retrieved-file" key={file.file_id}>
                 <div className="file-meta"><strong className="file-name">{file.filename}</strong><span>{formatBytes(file.size_bytes)}</span></div>
+                <button
+                    className="small-button"
+                    type="button"
+                    onClick={() => downloadFile(file)}
+                    disabled={downloading || downloadingFileId !== null || deleting || downloadsRemaining === 0}
+                    aria-label={`Download ${file.filename}`}
+                >
+                    {downloadingFileId === file.file_id ? 'Downloading…' : downloadsRemaining === 0 ? 'Limit reached' : 'Download'}
+                </button>
             </div>)}
             {downloadsRemaining === 0 && <button className="secondary-button" type="button" onClick={deleteNow} disabled={deleting}>
                 {deleting ? 'Deleting upload…' : 'Delete this upload now'}
