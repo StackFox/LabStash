@@ -6,9 +6,10 @@ import { useEffect, useState } from 'react';
 
 interface Props {
   uploadId: string;
+  onDownloaded?: () => void;
 }
 
-export default function DirectDownloadButton({ uploadId }: Props) {
+export default function DirectDownloadButton({ uploadId, onDownloaded }: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -26,6 +27,7 @@ export default function DirectDownloadButton({ uploadId }: Props) {
     setRetryAfter(0);
     try {
       await downloadUpload(uploadId, 'labstash-download.zip');
+      onDownloaded?.();
     } catch (caughtError) {
       const apiError = caughtError instanceof DownloadApiError ? caughtError : null;
       if (apiError?.status === 404) {

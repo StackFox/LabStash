@@ -36,6 +36,23 @@ def download_bytes(object_key: str) -> bytes:
     return response["Body"].read()
 
 
+def open_object_stream(object_key: str):
+    """Open and return the raw S3 streaming body for an object in R2."""
+    client = get_r2_client()
+    response = client.get_object(Bucket=R2_BUCKET_NAME, Key=object_key)
+    return response["Body"]
+
+
+def iter_object_stream(body, chunk_size: int = 1024 * 1024):
+    """Yield chunks from an R2 streaming body and ensure it is closed."""
+    try:
+        for chunk in body.iter_chunks(chunk_size=chunk_size):
+            if chunk:
+                yield chunk
+    finally:
+        body.close()
+
+
 def delete_object(object_key: str) -> None:
     client = get_r2_client()
     client.delete_object(Bucket=R2_BUCKET_NAME, Key=object_key)
